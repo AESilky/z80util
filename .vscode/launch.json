@@ -32,7 +32,7 @@
             "MIMode": "lldb"
         },
         {
-            "name": "Test (prompt)",
+            "name": "Test (prompt) [Mac]",
             "type": "cppdbg",
             "request": "launch",
             "program": "${workspaceFolder}/build/test/z80datest",
@@ -47,6 +47,37 @@
                 {
                     "description": "Inject raw space-separated arguments directly into LLDB",
                     "text": "settings set -- target.run-args ${input:commandLineArgs}",
+                    "ignoreFailures": false
+                }
+            ]
+        },
+        {
+            "name": "Test (prompt) [Deb]",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/build/test/z80datest",
+            "stopAtEntry": true,
+            "cwd": "${fileDirname}",
+            "environment": [],
+            "externalConsole": false,
+            "MIMode": "gdb",
+            "miDebuggerPath": "/usr/bin/gdb",
+            // Keep empty so VS Code doesn't quote the whole input string as argv[1]
+            "args": [],
+            "setupCommands": [
+                {
+                    "description": "Enable pretty-printing for gdb",
+                    "text": "-enable-pretty-printing",
+                    "ignoreFailures": true
+                },
+                {
+                    "description": "Display integer and byte values in hexadecimal",
+                    "text": "set output-radix 16",
+                    "ignoreFailures": true
+                },
+                {
+                    "description": "Inject raw space-separated arguments directly into GDB",
+                    "text": "-exec-arguments ${input:commandLineArgs}",
                     "ignoreFailures": false
                 }
             ]
