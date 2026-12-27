@@ -5,7 +5,32 @@
     "version": "0.2.0",
     "configurations": [
         {
-            "name": "Test (no opts)",
+            "name": "Test asm (no opts)",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/build/test/z80asmtest",
+            "stopAtEntry": true,
+            "cwd": "${fileDirname}",
+            "environment": [],
+            "externalConsole": false,
+            "MIMode": "gdb",
+            "miDebuggerPath": "/usr/bin/gdb",
+        },
+        {
+            "name": "Test asm (interactive)",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/build/test/z80asmtest",
+            "args": ["-i"],
+            "stopAtEntry": true,
+            "cwd": "${fileDirname}",
+            "environment": [],
+            "externalConsole": false,
+            "MIMode": "gdb",
+            "miDebuggerPath": "/usr/bin/gdb",
+        },
+        {
+            "name": "Test disasm (no opts)",
             "type": "cppdbg",
             "request": "launch",
             "program": "${workspaceFolder}/build/test/z80datest",
@@ -17,7 +42,7 @@
             "MIMode": "lldb"
         },
         {
-            "name": "Test 1C D",
+            "name": "Test disasm 1C D",
             "type": "cppdbg",
             "request": "launch",
             "program": "${workspaceFolder}/build/test/z80datest",
@@ -32,7 +57,7 @@
             "MIMode": "lldb"
         },
         {
-            "name": "Test (prompt) [Mac]",
+            "name": "Test disasm (prompt) [Mac]",
             "type": "cppdbg",
             "request": "launch",
             "program": "${workspaceFolder}/build/test/z80datest",
@@ -52,7 +77,7 @@
             ]
         },
         {
-            "name": "Test (prompt) [Deb]",
+            "name": "Test disasm (prompt) [Deb]",
             "type": "cppdbg",
             "request": "launch",
             "program": "${workspaceFolder}/build/test/z80datest",

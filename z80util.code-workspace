@@ -6,7 +6,9 @@
     ],
     "settings": {
         "cSpell.words": [
+            "allbin",
             "argi",
+            "asmtest",
             "ccbits",
             "dasm",
             "datest",
@@ -17,7 +19,8 @@
             "kbits",
             "ldai",
             "rlca",
-            "rrca"
+            "rrca",
+            "stmts"
         ],
         "cmake.buildTask": true
     }

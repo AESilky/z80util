@@ -8,7 +8,7 @@
  */
 
 #include "z80disasm.h"
-#include "z80disstr.h"
+#include "z80stmts.h"
 
 #include <ctype.h>
 #include <stdio.h>
