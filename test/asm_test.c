@@ -1,7 +1,18 @@
+/**
+ * @brief Test for the single-line assembler with automated, round-trip, and interactive options
+ * @file asm_test.c
+ *
+ * Copyright 2026 AESilky
+ * Portions generated with assistance from Gemini (Google AI).
+ * SPDX-License-Identifier: MIT License
+ */
 #include "z80asm.h"
+#include "z80disasm.h"
+#include "z80allbin.h"
 
 #include <ctype.h>
 #include <errno.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -109,7 +120,7 @@ static unsigned long test_val_prvdr(const char* tkn, repsize_t sz, valstatus_t* 
         buf[len - 1] = '\0';
     }
     else if (!isdigit((unsigned char)buf[0])) {
-     /* Identifier-like token that wasn't in the symbol table */
+        /* Identifier-like token that wasn't in the symbol table */
         if (status) *status = VP_TOKEN_UNKNOWN;
         return 0;
     }
@@ -135,6 +146,20 @@ static unsigned long test_val_prvdr(const char* tkn, repsize_t sz, valstatus_t* 
 
     if (status) *status = VP_OK;
     return val;
+}
+
+/* --- Disassembler Formatters for Round-Trip Parsing --- */
+
+static void rt_fmt_byte(char* buf, uint8_t v) {
+    snprintf(buf, ZDA_FMT_BYTE_BUF_LEN, "0x%02X", v);
+}
+
+static void rt_fmt_word(char* buf, uint16_t v) {
+    snprintf(buf, ZDA_FMT_WORD_BUF_LEN, "0x%04X", v);
+}
+
+static void rt_fmt_index(char* buf, int8_t i) {
+    snprintf(buf, ZDA_FMT_INDEX_BUF_LEN, "%+d", i);
 }
 
 /* --- Test Helpers --- */
@@ -173,7 +198,41 @@ static void print_result(uint16_t pc, const char* line, z80asm_status_t st,
     printf("\n");
 }
 
+static void print_disasm_roundtrip(uint16_t addr, const uint8_t* bytes, size_t len, bool upper_case) {
+    if (len == 0) {
+        return;
+    }
+
+    zda_ctx_t dctx;
+    int8_t ds = zda_begin(&dctx, addr, bytes[0], upper_case);
+    for (size_t i = 1; ds > 0 && i < len; i++) {
+        ds = zda_next(&dctx, bytes[i]);
+    }
+
+    if (ds == 0) {
+        printf("      -> disasm: %s", dctx.stmt);
+        if (dctx.comment[0] != '\0') {
+            printf("  ; %s", dctx.comment);
+        }
+        printf("\n");
+    }
+    else {
+        printf("      -> disasm error: %d\n", ds);
+    }
+}
+
+static void format_bytes(const uint8_t* bytes, size_t len, char* buf, size_t buf_sz) {
+    size_t pos = 0;
+    buf[0] = '\0';
+    for (size_t i = 0; i < len && pos + 4 < buf_sz; i++) {
+        pos += (size_t)snprintf(buf + pos, buf_sz - pos, "%s%02X", (i > 0 ? " " : ""), bytes[i]);
+    }
+}
+
+/* --- Starter Unit Tests --- */
+
 static int run_builtin_tests(void) {
+    printf("=== Running Built-in Assembler Unit Tests ===\n");
     sym_table_t syms;
     memset(&syms, 0, sizeof(syms));
 
@@ -218,15 +277,138 @@ static int run_builtin_tests(void) {
 
     uint16_t val = 0;
     if (test_lookup_sym("label1", 6, &val, &syms)) {
-        printf("\nVerified symbol 'label1' = 0x%04X\n", val);
+        printf("Verified symbol 'label1' = 0x%04X\n\n", val);
     }
 
     return 0;
 }
 
+/* --- Exhaustive Disassemble -> Assemble Round-Trip Verification --- */
+
+typedef struct {
+    size_t total;
+    size_t passed;
+    size_t failed;
+} rt_stats_t;
+
+static void run_roundtrip_group(const char* group_name, const uint8_t* bin, size_t len,
+    uint16_t* addr, bool upper_case, rt_stats_t* stats) {
+    sym_table_t syms;
+    memset(&syms, 0, sizeof(syms));
+
+    z80asm_ctx_t asm_ctx = {
+        .pc = 0x0000,
+        .val_prvdr = test_val_prvdr,
+        .lookup_sym = test_lookup_sym,
+        .define_sym = test_define_sym,
+        .user_ctx = &syms
+    };
+
+    size_t grp_total = 0;
+    size_t grp_passed = 0;
+    size_t grp_failed = 0;
+
+    for (size_t i = 0; i < len; i++) {
+        zda_ctx_t dctx;
+        uint16_t inst_addr = *addr;
+        int8_t ds = zda_begin(&dctx, inst_addr, bin[i], upper_case);
+
+        while (ds > 0 && (i + 1) < len) {
+            i++;
+            (*addr)++;
+            ds = zda_next(&dctx, bin[i]);
+        }
+        (*addr)++;
+
+        if (ds != 0) {
+            fprintf(stderr, "[%s] Disassembly error (%d) at offset %zu (addr 0x%04X)\n",
+                group_name, ds, i, inst_addr);
+            grp_total++;
+            grp_failed++;
+            continue;
+        }
+
+        grp_total++;
+
+        /* Assemble the disassembled statement at the exact instruction PC */
+        asm_ctx.pc = inst_addr;
+        uint8_t out[Z80ASM_MAX_BYTES] = { 0 };
+        size_t out_len = 0;
+        z80asm_stmt_t stmt;
+
+        z80asm_status_t ast = z80asm_assemble_line(dctx.stmt, &asm_ctx, out, &out_len, &stmt);
+
+        bool match = (ast == Z80ASM_OK) &&
+            (out_len == (size_t)dctx.bi) &&
+            (memcmp(dctx.d, out, out_len) == 0);
+
+        if (match) {
+            grp_passed++;
+        }
+        else {
+            grp_failed++;
+            char exp_str[32];
+            char got_str[32];
+            format_bytes(dctx.d, dctx.bi, exp_str, sizeof(exp_str));
+            format_bytes(out, out_len, got_str, sizeof(got_str));
+            fprintf(stderr, "FAIL [%s @ 0x%04X] \"%s\" -> status=%s, expected=[%s], got=[%s]\n",
+                group_name, inst_addr, dctx.stmt, status_str(ast), exp_str,
+                (ast == Z80ASM_OK ? got_str : "none"));
+        }
+    }
+
+    printf("  %-22s (%s): %4zu / %4zu passed",
+        group_name, (upper_case ? "UPPER" : "lower"), grp_passed, grp_total);
+    if (grp_failed > 0) {
+        printf("  (%zu FAILED)", grp_failed);
+    }
+    printf("\n");
+
+    stats->total += grp_total;
+    stats->passed += grp_passed;
+    stats->failed += grp_failed;
+}
+
+static int run_roundtrip_tests(void) {
+    printf("=== Running Exhaustive Disassemble -> Assemble Round-Trip Tests ===\n");
+
+    modinit_status_t mi = zda_modinit(rt_fmt_byte, rt_fmt_word, rt_fmt_index);
+    if (mi != MI_SUCCESS) {
+        fprintf(stderr, "zda_modinit failed: %d\n", mi);
+        return 1;
+    }
+
+    rt_stats_t stats = { 0, 0, 0 };
+    uint16_t addr = 0x1000;
+
+    for (int pass = 0; pass < 2; pass++) {
+        bool upper_case = (pass == 1);
+        run_roundtrip_group("1-Byte Instructions", z80_1byte, z1b_len(), &addr, upper_case, &stats);
+        run_roundtrip_group("2-Byte CB Group", z80_2byteCB, z2bCB_len(), &addr, upper_case, &stats);
+        run_roundtrip_group("2-Byte DD Group", z80_2byteDD, z2bDD_len(), &addr, upper_case, &stats);
+        run_roundtrip_group("2-Byte ED Group", z80_2byteED, z2bED_len(), &addr, upper_case, &stats);
+        run_roundtrip_group("2-Byte FD Group", z80_2byteFD, z2bFD_len(), &addr, upper_case, &stats);
+    }
+
+    printf("\nRound-Trip Summary: %zu / %zu passed, %zu failed.\n",
+        stats.passed, stats.total, stats.failed);
+
+    return (stats.failed == 0) ? 0 : 1;
+}
+
+/* --- Main Entry Point --- */
+
 int main(int argc, char** argv) {
     if (argc == 1) {
-        return run_builtin_tests();
+        int rc = run_builtin_tests();
+        if (rc != 0) {
+            return rc;
+        }
+        return run_roundtrip_tests();
+    }
+
+    if (argc == 2 && (strcmp(argv[1], "-r") == 0 || strcmp(argv[1], "--roundtrip") == 0)) {
+        return run_roundtrip_tests();
     }
 
     sym_table_t syms;
@@ -240,17 +422,42 @@ int main(int argc, char** argv) {
         .user_ctx = &syms
     };
 
-    /* Interactive REPL mode: ./z80asmtest -i */
-    if (argc == 2 && strcmp(argv[1], "-i") == 0) {
+    /* Interactive REPL mode: ./z80asmtest -i [-u]  or  ./z80asmtest -ir [-u] */
+    bool interactive = false;
+    bool ir_mode = false;
+    bool upper_case = false;
+
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "-i") == 0) {
+            interactive = true;
+        }
+        else if (strcmp(argv[i], "-ir") == 0 || strcmp(argv[i], "--interactive-roundtrip") == 0) {
+            interactive = true;
+            ir_mode = true;
+        }
+        else if (strcmp(argv[i], "-u") == 0 || strcmp(argv[i], "--upper") == 0) {
+            upper_case = true;
+        }
+    }
+
+    if (interactive) {
+        if (ir_mode) {
+            modinit_status_t mi = zda_modinit(rt_fmt_byte, rt_fmt_word, rt_fmt_index);
+            if (mi != MI_SUCCESS) {
+                fprintf(stderr, "zda_modinit failed: %d\n", mi);
+                return 1;
+            }
+        }
+
         char line[256];
-        printf("Interactive Z80 single-line assembler (Ctrl+D to exit)\n");
+        printf("Interactive Z80 single-line assembler%s (Ctrl+D to exit)\n",
+            ir_mode ? " + disassembler round-trip" : "");
         while (true) {
             printf("%04X> ", ctx.pc);
             fflush(stdout);
             if (!fgets(line, sizeof(line), stdin)) {
                 break;
             }
-            /* Strip trailing newline for display */
             size_t l = strlen(line);
             while (l > 0 && (line[l - 1] == '\r' || line[l - 1] == '\n')) {
                 line[--l] = '\0';
@@ -262,6 +469,9 @@ int main(int argc, char** argv) {
             z80asm_status_t st = z80asm_assemble_line(line, &ctx, out, &out_len, &stmt);
             print_result(ctx.pc, line, st, out, out_len, &stmt);
             if (st == Z80ASM_OK) {
+                if (ir_mode) {
+                    print_disasm_roundtrip(ctx.pc, out, out_len, upper_case);
+                }
                 ctx.pc = (uint16_t)(ctx.pc + out_len);
             }
         }
